@@ -9,7 +9,7 @@ Beta. Works with integration 3.1.2 and later (source „Ambient“ from integrat
 
 ### New features
 
-- **Screensaver source „Ambient“** (HP-153): calm Pixabay scenes as **video loops** and/or **still images** (clouds, sea, forest, aerial views, starry sky …), optionally following the current weather and time of day. Videos play muted in an endless loop, fill the screen and cross-fade like photos; the display keeps up to 300 MB of them in its own cache. Animated weather can run on the glass over the video (without refraction). Video quality automatic: 720p on weak displays (Android 8, screens up to 1440 px, low RAM), otherwise 1080p.
+- **Screensaver source „Ambient“** (HP-153): calm Pixabay scenes as **video loops** and/or **still images** (clouds, sea, forest, aerial views, starry sky …), optionally following the current weather and time of day. Videos play muted in an endless loop, fill the screen and cross-fade like photos; the display keeps up to 300 MB of them in its own cache. The video pauses while the playback screensaver covers it completely (cover background). Animated weather can run on the glass over the video (without refraction). Video quality automatic: 720p on weak displays (Android 8, screens up to 1440 px, low RAM), otherwise 1080p.
 - Video playback on the Shelly X2 has only been tested in the emulator so far, not measured on the device (CPU, heat). If it struggles, set *Video quality › Still images only* in the integration.
 
 ## 3.4.6b3

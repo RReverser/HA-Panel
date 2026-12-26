@@ -345,7 +345,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
             r.addView(photoNext, FrameLayout.LayoutParams(-1, -1))
             // ab 2.27 (HP-102): Ebene für Wetterfotos – Tageszeit-Tönung, mit „Bewegtes Wetter“ auch Regen, Schnee usw.
             // ab 3.4.6 (HP-153): Ambient – Videos über den Bildebenen; Standbilder nutzen weiter photo/photoNext
-            if (source() == "ambient") video = AmbientVideo(a).also { r.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            if (source() == "ambient") video = AmbientVideo(a).also { it.hiddenBy = { music?.opaque == true }; r.addView(it, FrameLayout.LayoutParams(-1, -1)) }
             if (source() == "weather" || ambientWeather()) fx = WeatherFx(a, weatherFx()).also {
                 // ab 2.51b1: Foto je Wetter einfärben (Regen entsättigt/dunkler, Sonne kräftiger), gilt für beide Bildebenen
                 it.onFilter = { f -> photo?.colorFilter = f; photoNext?.colorFilter = f }

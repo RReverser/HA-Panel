@@ -41,6 +41,17 @@ class AmbientVideo(ctx: Context) : FrameLayout(ctx), TextureView.SurfaceTextureL
     /** erstes Bild des aktuellen Videos ist gezeichnet */
     var onReady: (() -> Unit)? = null
     var onError: (() -> Unit)? = null
+    /** Schoner-Inhalt verdeckt das Video ganz (z. B. Musik-Schoner mit deckendem Hintergrund) – dann ruht der Decoder. */
+    var hiddenBy: (() -> Boolean)? = null
+    private var held = false
+    private var hidden = false
+    private val watch = object : Runnable {
+        override fun run() {
+            val h = hiddenBy?.invoke() == true
+            if (h != hidden) { hidden = h; apply() }
+            if (isAttachedToWindow) postDelayed(this, 1000L)
+        }
+    }
 
     init {
         addView(tv, LayoutParams(-1, -1))
@@ -71,7 +82,7 @@ class AmbientVideo(ctx: Context) : FrameLayout(ctx), TextureView.SurfaceTextureL
                 player = m
             }
             p.setMediaItem(MediaItem.fromUri(Images.abs(url)))
-            p.playWhenReady = true
+            p.playWhenReady = !held && !hidden
             p.prepare()
         } catch (e: Exception) {
             AppLog.add("Bildschirmschoner: Video ${e.javaClass.simpleName} ${e.message}")
@@ -82,8 +93,10 @@ class AmbientVideo(ctx: Context) : FrameLayout(ctx), TextureView.SurfaceTextureL
     /** Aktuelles Videobild (halbe Größe) – liegt beim Wechsel als Standbild darunter, damit weich überblendet wird. */
     fun snapshot(): Bitmap? = if (tv.isAvailable && alpha > 0f && width > 0) runCatching { tv.getBitmap(maxOf(1, width / 2), maxOf(1, height / 2)) }.getOrNull() else null
 
-    fun pause() { player?.pause() }
-    fun resume() { player?.play() }
+    /** Pause durch den Nutzer (Tippen auf den Schoner) */
+    fun pause() { held = true; apply() }
+    fun resume() { held = false; apply() }
+    private fun apply() { player?.playWhenReady = !held && !hidden }
     fun stop() { pending = null; player?.stop() }
 
     fun release() {
@@ -118,7 +131,9 @@ class AmbientVideo(ctx: Context) : FrameLayout(ctx), TextureView.SurfaceTextureL
 
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
 
-    override fun onDetachedFromWindow() { release(); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); removeCallbacks(watch); post(watch) }
+
+    override fun onDetachedFromWindow() { removeCallbacks(watch); release(); super.onDetachedFromWindow() }
 
     companion object {
         private const val CACHE_BYTES = 300L * 1024 * 1024
