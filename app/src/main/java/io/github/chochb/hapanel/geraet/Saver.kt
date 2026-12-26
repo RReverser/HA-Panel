@@ -67,7 +67,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
     private val LEGACY = setOf("zufall", "random", "picsum", "wetter", "weather")
 
     /** ab 2.30: Fotoquelle; ohne photo_source (Integration vor 0.63.0) aus der alten Liste abgeleitet */
-    private fun source(): String = cfg.optString("photo_source").takeIf { it in setOf("weather", "motif", "own", "entities") } ?: run {
+    private fun source(): String = cfg.optString("photo_source").takeIf { it in setOf("weather", "motif", "own", "entities", "ambient") } ?: run {
         val l = cfg.optString("photos").lines().map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         when {
             l.any { it == "wetter" || it == "weather" } -> "weather"
@@ -196,6 +196,8 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         autoPlaying = playing
     }
     private var photo: ImageView? = null
+    /** ab 3.4.6 (HP-153): Video-Ebene der Quelle „Ambient“ (über den Bildebenen, unter Wetter und Inhalten) */
+    private var video: AmbientVideo? = null
     /** ab 2.20: zweite Ebene zum Überblenden; die Bilder wechseln zwischen [photo] (sichtbar) und [photoNext] */
     private var photoNext: ImageView? = null
     private var caption: TextView? = null
@@ -282,7 +284,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         cfg = c
         a.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putString("saver", c.toString()).apply()
         photos.clear(); shownUrl = null; kenBurns?.cancel(); kenBurns = null; lastKey = ""; lastChange = 0L
-        pxCache.clear(); wxChosen.clear()  // ab 2.29b10: neue Einstellungen (z. B. Motiv) sofort wirksam
+        pxCache.clear(); wxChosen.clear(); amCache.clear()  // ab 2.29b10: neue Einstellungen (z. B. Motiv) sofort wirksam
         val shown = root != null || prevView != null
         if (shown) hide(a, restore = false)
         Screen.configureSaver(c)
@@ -342,7 +344,9 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
             r.addView(photo, FrameLayout.LayoutParams(-1, -1))
             r.addView(photoNext, FrameLayout.LayoutParams(-1, -1))
             // ab 2.27 (HP-102): Ebene für Wetterfotos – Tageszeit-Tönung, mit „Bewegtes Wetter“ auch Regen, Schnee usw.
-            if (source() == "weather") fx = WeatherFx(a, weatherFx()).also {
+            // ab 3.4.6 (HP-153): Ambient – Videos über den Bildebenen; Standbilder nutzen weiter photo/photoNext
+            if (source() == "ambient") video = AmbientVideo(a).also { r.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            if (source() == "weather" || ambientWeather()) fx = WeatherFx(a, weatherFx()).also {
                 // ab 2.51b1: Foto je Wetter einfärben (Regen entsättigt/dunkler, Sonne kräftiger), gilt für beide Bildebenen
                 it.onFilter = { f -> photo?.colorFilter = f; photoNext?.colorFilter = f }
                 it.hiddenBy = { music?.opaque == true }
@@ -590,6 +594,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         root?.let { (it.parent as? ViewGroup)?.removeView(it) }
         music = null; lastBadges = null
         root = null; content = null; clockText = null; clockView = null; dateText = null; clockDateText = null; weatherText = null; weatherIcon = null; photo = null; photoNext = null; caption = null; scrim = null; fx = null; cellViews = emptyList()
+        video?.release(); video = null
         infoRows.clear(); mediaRows.clear(); targets.clear(); kenBurns?.cancel(); kenBurns = null; shownUrl = null
         gridViews.clear(); entItem = null; paused = false; pauseMark = null; history.clear(); pinUrl = null
         if (had) VoiceTimers.place()
@@ -712,7 +717,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
             if (cond != lastCond) {
                 val first = lastCond == null
                 lastCond = cond
-                if (!first && cond != null && source() == "weather" && photo != null && testNow() == null) {
+                if (!first && cond != null && (source() == "weather" || ambientWeather()) && photo != null && testNow() == null) {
                     if (changeWeather()) handler.post { showPhoto() } else fx?.cond = cond
                 }
             }
@@ -913,6 +918,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
             // ab 3.4.6b3 (HP-156): nur noch das Wetterfoto zum jetzigen Wetter, das Vorhersage-Bild (forecast_photo) ist entfallen
             "weather" -> { photos += "wx:now"; showPhoto(); return }
             "motif" -> { photos += "mo:"; showPhoto(); return }
+            "ambient" -> { photos += "am:"; showPhoto(); return }
             "entities" -> { photos.addAll(photoEntities().map { "ent:$it" }); showPhoto(); return }
         }
         val src = cfg.optString("photos").lines().map { it.trim() }
@@ -992,6 +998,43 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         val req = JSONObject().put("type", "hapanel/device/motif_photos").put("topics", org.json.JSONArray(topics)).put("orientation", orient)
         phase?.let { req.put("phase", it) }
         pixabay(a, "topic|${topics.joinToString(",")}|$orient|$phase", "Motiv-Fotos Pixabay", req, cb)
+    }
+
+    /** ab 3.4.6 (HP-153): Ambient folgt dem Wetter (Schalter, braucht Wetter-Entität). */
+    private fun ambientWeather(): Boolean = source() == "ambient" && cfg.optBoolean("ambient_weather", true) && cfg.optString("weather").isNotEmpty()
+
+    /** Videobreite: 720p auf schwachen Displays (Android < 9, ≤ 1440 px, wenig RAM), sonst 1080p; fest wählbar. */
+    private fun ambientWidth(a: MainActivity): Int = when (cfg.optString("ambient_quality")) {
+        "720" -> 1280
+        "1080" -> 1920
+        else -> {
+            val dm = a.resources.displayMetrics
+            val low = (a.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+            if (android.os.Build.VERSION.SDK_INT < 28 || maxOf(dm.widthPixels, dm.heightPixels) <= 1440 || low) 1280 else 1920
+        }
+    }
+
+    private val amCache = HashMap<String, Pair<Long, List<JSONObject>>>()
+
+    /** ab 3.4.6 (HP-153): Ambient-Liste (Videos/Standbilder) über die Integration, 3 h zwischengespeichert. */
+    private fun ambientMedia(a: MainActivity, cond: String?, cb: (List<JSONObject>) -> Unit) {
+        val orient = orientation(a)
+        val width = ambientWidth(a)
+        val kind = if (cfg.optString("ambient_quality") == "photo") "photo" else cfg.optString("ambient_kind", "mix")
+        val phase = if (changePhase() || ambientWeather() || testPhaseNow() != null) phaseNow(a, cond) else null
+        val k = "$cond|$phase|$orient|$width|$kind"
+        amCache[k]?.let { if (System.currentTimeMillis() - it.first < 3 * 3600_000L && it.second.isNotEmpty()) { cb(it.second); return } }
+        val c = a.client
+        val req = JSONObject().put("type", "hapanel/device/ambient_media").put("device_id", a.deviceId).put("max_width", width)
+            .put("kind", kind).put("orientation", orient)
+        cond?.let { req.put("condition", it) }
+        phase?.let { req.put("phase", it) }
+        if (c == null || a.deviceId.isEmpty() || c.request(req) { ok, msg ->
+                val arr = if (ok) msg.optJSONObject("result")?.optJSONArray("media") else null
+                if (!ok) AppLog.add("Ambient Pixabay: ${msg.optJSONObject("error")?.optString("message")}")
+                val list = (0 until (arr?.length() ?: 0)).mapNotNull { i -> arr!!.optJSONObject(i)?.takeIf { it.optString("url").startsWith("/api/hapanel/") } }
+                handler.post { if (list.isNotEmpty()) amCache[k] = System.currentTimeMillis() to list.shuffled(); cb(amCache[k]?.second ?: emptyList()) }
+            } < 0) cb(emptyList())
     }
 
     /** Pixabay-Treffer über die Integration (Schlüssel bleibt in HA, Bilder liefert HA aus), 3 h zwischengespeichert. */
@@ -1163,7 +1206,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         val a = act ?: return
         paused = !paused
         if (paused) {
-            handler.removeCallbacks(nextPhoto); kenBurns?.pause()
+            handler.removeCallbacks(nextPhoto); kenBurns?.pause(); video?.pause()
             val t = TextView(a).apply {
                 typeface = Mdi.typeface; text = Mdi.glyph("mdi:pause-circle-outline") ?: "II"
                 textSize = 28f; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 1f, 0x99000000.toInt())
@@ -1173,7 +1216,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
             pauseMark = t
         } else {
             pauseMark?.let { r.removeView(it) }; pauseMark = null
-            kenBurns?.resume()
+            kenBurns?.resume(); video?.resume()
             showPhoto()
         }
     }
@@ -1383,6 +1426,59 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         }
         // ab 2.54b5 (HP-115): voriges Bild per Geste
         pinUrl?.let { u -> pinUrl = null; forceNew = false; load(u); return }
+        // ab 3.4.6 (HP-153): Ambient – Video-Loops und/oder Standbilder; beim Wechsel liegt das letzte Videobild als
+        // Standbild darunter, so blendet auch Video → Video oder Video → Foto weich über
+        fun videoOff() {
+            val v = video ?: return
+            if (v.alpha <= 0f) { v.stop(); return }
+            v.snapshot()?.let { b -> photo?.apply { animate().cancel(); setImageBitmap(b); alpha = 1f; scaleX = 1f; scaleY = 1f; translationX = 0f; translationY = 0f } }
+            kenBurns?.cancel(); kenBurns = null
+            v.animate().cancel(); v.alpha = 0f; v.stop()
+        }
+        fun playVideo(url: String) {
+            val v = video ?: return load(url)
+            if (url == shownUrl && v.alpha > 0f) { if (mode != "off") handler.postDelayed(nextPhoto, interval); return }
+            videoOff()
+            fx?.photo = null  // keine Lichtbrechung über Videos (bräuchte ein Standbild)
+            v.onReady = {
+                handler.post {
+                    if (video !== v) return@post
+                    photoFails = 0
+                    shownUrl = url
+                    if (history.lastOrNull() != url) { history.add(url); if (history.size > 20) history.removeAt(0) }
+                    v.animate().alpha(1f).setDuration(if (transition() == "cut") 0L else transitionMs().coerceAtLeast(600L)).start()
+                }
+            }
+            v.onError = {
+                handler.post {
+                    if (video !== v) return@post
+                    photoFails++
+                    photoRetry = true
+                    handler.removeCallbacks(nextPhoto)
+                    handler.postDelayed(nextPhoto, if (photoFails <= PHOTO_RETRIES) 5_000L else 30_000L)
+                }
+            }
+            v.play(url)
+            if (mode != "off") handler.postDelayed(nextPhoto, interval)
+        }
+        if (item == "am:") {
+            caption?.visibility = View.GONE
+            val cond = if (ambientWeather()) testNow() ?: condNow(a) else null
+            fx?.let { f ->
+                val coarse = PhotoPhase.coarse(phaseNow(a, cond))
+                val night = coarse == "night" || cond == "clear-night"
+                f.night = night; f.phase = if (night) "night" else coarse; f.cond = cond
+            }
+            ambientMedia(a, cond) { list ->
+                if (photo !== iv && photoNext !== iv) return@ambientMedia
+                if (list.isEmpty()) { handler.postDelayed(nextPhoto, 60_000L); return@ambientMedia }
+                forceNew = false
+                val o = list.filter { it.optString("url") != shownUrl }.randomOrNull() ?: list.first()
+                val url = o.optString("url")
+                if (o.optString("type") == "video") playVideo(url) else { videoOff(); load(url) }
+            }
+            return
+        }
         if (item == "mo:") {
             caption?.visibility = View.GONE
             motifPhotos(a) { list ->
