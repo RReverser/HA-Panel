@@ -3,6 +3,15 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6b4
+
+Beta. Works with integration 3.1.2 and later (source „Ambient“ from integration 3.2.6b2).
+
+### New features
+
+- **Screensaver source „Ambient“** (HP-153): calm Pixabay scenes as **video loops** and/or **still images** (clouds, sea, forest, aerial views, starry sky …), optionally following the current weather and time of day. Videos play muted in an endless loop, fill the screen and cross-fade like photos; the display keeps up to 300 MB of them in its own cache. Animated weather can run on the glass over the video (without refraction). Video quality automatic: 720p on weak displays (Android 8, screens up to 1440 px, low RAM), otherwise 1080p.
+- Video playback on the Shelly X2 has only been tested in the emulator so far, not measured on the device (CPU, heat). If it struggles, set *Video quality › Still images only* in the integration.
+
 ## 3.4.6b3
 
 Beta. Works with integration 3.1.2 and later (setting „Larger touch area“ from integration 3.2.6b1).
