@@ -59,6 +59,8 @@ object CardRegistry {
         AlarmoCard,
         // ab 3.4.4 (Int#69): iframe-Karte in einer WebView (Adressen nach Screen.webIframe)
         IframeCardType,
+        // ab 3.4.6rc4: Erinnerungskarte von AppleHAsync (Optik von HA; M3-Fassung in M3Cards: M3TasksCard)
+        AppleHasyncRemindersCard,
     ) + M3Cards.ALL // ab 2.41: M3 Cards (j0sp0r/m3-cards)
 
     private val byType: Map<String, CardType> = buildMap {

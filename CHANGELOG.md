@@ -3,6 +3,20 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.7b1
+
+Beta. Works with integration 3.1.2 and later.
+
+### New features
+
+- **M3 Tasks Card** (`custom:m3-tasks-card`, also `custom:m3-tasks-card-vorab`): a to-do list in the M3 look, natively. Each row shows notes and due date; the check mark completes a task, tapping the row opens a sheet to edit title, notes, due date and time, or delete (with confirmation). The „+“ field adds a task directly, or opens the sheet when empty. Options `entity`, `name`, `icon`, `sort_by`, `show_header`, `show_add`, `show_notes`, `show_completed`, `accent_color` and the usual M3 look options.
+- **AppleHAsync Reminders Card** (`custom:apple-hasync-reminders-card`): the same lists in Home Assistant's look, with open and completed sections and an edit dialog. Options `entity`, `title`, `display_order`, `hide_completed`, `hide_create`, `hide_notes`; texts in English and German.
+- **Apple Reminders fields:** for lists of the AppleHAsync integration both cards also show priority, urgent, flag, location, repeat, link and tags, and can change priority and link. Other to-do lists show what the list supports. Only changed fields are written; if writing fails, the sheet stays open with a short message and a check mark springs back. If the integration can't be reached, notes are shown without the field lines below them.
+
+### Improvements
+
+- **Keyboard:** on Android 8–10 the keyboard no longer covers M3 sheets, and text fields inside cards scroll above the keyboard.
+
 ## 3.4.6
 
 Stable release of 3.4.6b1–3.4.6rc4. Works with integration 3.1.2 and later; integration 3.2.7 is recommended (the new screensaver, touch area and timer options are set up there, and mirroring, *Start timer* and the timer end notification need it).
