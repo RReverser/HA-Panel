@@ -14,6 +14,10 @@ Release candidate. Works with integration 3.1.2 and later; mirroring, the action
 - **Timers of other displays:** with *Show timers of other displays* (integration) a timer running on another display appears with the same live activity and buttons, the display name underneath. The buttons change the timer where it runs.
 - **Start from automations:** the integration action *Start timer* (and the blueprint *HA Panel – Timer*) starts the same local timer.
 
+### Bug fixes
+
+- **Timer list / voice satellite unavailable after an HA restart:** if Home Assistant opens the ESPHome connection but never finishes setting it up (a race in HA during startup), the display now closes that connection after 2 minutes and HA reconnects by itself. Before, the timer list and the satellite stayed unavailable until the next disconnect.
+
 ## 3.4.6rc3
 
 Release candidate. Works with integration 3.1.2 and later; the timer buttons in a running timer need integration 3.2.7b1.
