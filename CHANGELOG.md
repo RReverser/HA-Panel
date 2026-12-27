@@ -3,6 +3,14 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6b8
+
+Beta. Works with integration 3.1.2 and later.
+
+### Bug fixes
+
+- **Memory kept growing with cards inside other cards** (#88): cards that a parent card builds again and again – cards in `custom_fields` of a button-card, the inner card of an entity filter, the automatic area groups, the control card of an M3 detail card and the cards in an M3 navigation sheet – kept every old copy registered until the view was rebuilt. A mini-graph-card inside a button-card that redraws on every state change could pile up hundreds of copies with their history within hours, until Android stopped the app. Old copies are now released before the parent draws again.
+
 ## 3.4.6b7
 
 Beta. Works with integration 3.1.2 and later (setting „Weather on the glass“ from integration 3.2.6b5).
