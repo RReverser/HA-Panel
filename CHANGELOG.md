@@ -3,6 +3,48 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6
+
+Stable release of 3.4.6b1–3.4.6rc4. Works with integration 3.1.2 and later; integration 3.2.7 is recommended (the new screensaver, touch area and timer options are set up there, and mirroring, *Start timer* and the timer end notification need it).
+
+### New features
+
+- **Voice timers as live activities:** a timer set by voice no longer puts its own dark pill over the dashboard. It appears like every other live activity – as a bar under the header or as a live badge – with name, countdown and progress, also on the screensaver. Tapping it shows *+5 min*, *Time left …* (slider, sets the remaining time) and *Stop*; the integration changes the running HA timer directly. Swiping it away collapses it into a badge, the timer keeps running.
+- **Timer end on the display:** the end comes as a notification on the display the timer was set on, with the display's timer settings (notification, sound, ringing until confirmed, glowing edge). Tapping or swiping it confirms it on every display.
+- **Local timers without voice and without HA:** gesture/key function *Start timer* and a *Start timer* row on the display's settings page. The timer runs entirely in the app – also without a connection to Home Assistant – with the same live activity and buttons, and survives an app restart. Automations start it with the integration action *Start timer* or the blueprint *HA Panel – Timer*; the end fires `hapanel_timer_finished`.
+- **Timers of other displays:** with *Show timers of other displays* (integration) a timer running on another display appears with the same live activity and buttons; the buttons change the timer where it runs.
+- **Screensaver source „Ambient“** (HP-153): calm Pixabay scenes as video loops and/or still images (clouds, sea, forest, aerial views, starry sky …), optionally following weather and time of day. Videos play muted in a loop and cross-fade like photos (device cache up to 300 MB, 720p on weak displays, otherwise 1080p); animated weather can run on the glass over the video.
+- **Screensaver „Dashboard page“: first tap switches** ([#90](https://github.com/chochb/HA-Panel/issues/90), off by default): the first tap on a card acts right away (e.g. switches a light) and ends the screensaver at the same time.
+- **Screensaver „Dashboard page“: weather on the glass** (off by default): the moving glass weather of the photo screensaver lies over the dimmed dashboard page; taps still reach the page. Weaker displays (Android < 9) draw half the particles at 20 fps.
+- **Timer Bar Card** (`custom:timer-bar-card`, [#91](https://github.com/chochb/HA-Panel/issues/91)): the remaining time of a timer as a bar, natively – single entity or card with `entities`, the usual bar/layout/format options and tap actions; besides HA timers any entity with `active_state` and `duration`/`start_time`/`end_time`/`remain_time`. Not yet: `mushroom`, `modifications`, `header_entity`, `bar_icon`.
+- **Larger touch area around small controls** (HP-157): a tap just next to a chip, badge, tile button or navigation bar counts as a tap on that element. *Normal* (default, at least 48 dp), *Large* (64 dp) or *Off*, per display.
+- **HOMEii Music Flow 6.5.2** ([#92](https://github.com/chochb/HA-Panel/issues/92)): `active_player_helper_follow` – a change of the active player helper selects that player in the card.
+
+### Improvements
+
+- **M3 media card like in the browser** (m3-cards 2.20): compact progress row with time, wave and remaining time (or „Live“), „+N“ next to the device name, `collapsible` (with `default_collapsed`, `fold_when_idle`, `collapse_state_entity`), live wave for streams, times past an hour like the original, `active_fill` with the cover colour.
+- **Button card sized like Home Assistant:** padding, icon size (40 % of the width), fonts and default grid size (6×2, icon only 3×1) as in HA. Layouts with buttons can get taller.
+- **Screensaver weather photos** (HP-156): the forecast photo is gone – weather photos always show the current weather.
+- **New notification options:** `behavior: duration` on an action (slider card, event carries `duration`), `actions_visible`, `edge_glow`, `sound_repeat` (up to 200, every 3 s), `sound: alarm | blip | chime | computer | robot | click`. Tapping a live activity without its own action shows or hides its buttons.
+
+### Optimizations
+
+- The ambient video pauses while the playback screensaver covers it completely.
+- Weather on the glass over the dashboard page draws fewer particles at a lower frame rate on weaker displays.
+
+### Bug fixes
+
+- **Memory kept growing with cards inside other cards** ([#88](https://github.com/chochb/HA-Panel/issues/88)): cards that a parent card rebuilds (cards in `custom_fields` of a button-card, entity filter, automatic area groups, M3 detail/navigation cards) kept every old copy until the view was rebuilt – e.g. a mini-graph-card inside a button-card could pile up hundreds of copies. Old copies are now released.
+- **Screensaver events & to-dos stayed empty after a Home Assistant restart:** rejected calendar/to-do subscriptions are now retried (after 10 s, then up to every 5 minutes).
+- **Timer list / voice satellite unavailable after an HA restart:** if Home Assistant opens the ESPHome connection but never finishes setting it up, the display closes it after 2 minutes and HA reconnects.
+- **ESPHome voice:** changing a wake word no longer resets wake word 2 to „No wake word“; wake word verification follows the change right away.
+- **stack-in-card with `mode`** ([#86](https://github.com/chochb/HA-Panel/issues/86)): no longer breaks the dashboard check in the integration.
+
+### Known issues
+
+- **Memory growth** ([#88](https://github.com/chochb/HA-Panel/issues/88)): the fix above removes one cause (cards inside cards that a parent rebuilds). In the original report the mini-graph-cards sit directly in horizontal stacks, which this fix does not touch – that case is still being checked.
+- **Ambient videos on weak displays:** on the Shelly X2 a video loop takes about three quarters of a CPU core (photos about half) and the display gets a few degrees warmer. If that is too much, set *Video quality › Still images only*.
+
 ## 3.4.6rc4
 
 Release candidate. Works with integration 3.1.2 and later; mirroring, the action *Start timer* and the event `hapanel_timer_finished` need integration 3.2.7b3.
