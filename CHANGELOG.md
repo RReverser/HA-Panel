@@ -3,6 +3,14 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6b6
+
+Beta. Works with integration 3.1.2 and later (setting „First tap switches“ from integration 3.2.6b4).
+
+### New features
+
+- **Screensaver „Dashboard page“: first tap switches** (#90, off by default): the page stays visible while the screensaver only dims it, so with this option the first tap on a card acts right away (e.g. switches a light) and ends the screensaver at the same time; the page does not change. Live badges and activities on the screensaver keep their own tap. Clock and photo screensavers and a dark screen still only wake up on the first tap.
+
 ## 3.4.6b5
 
 Beta. Works with integration 3.1.2 and later.

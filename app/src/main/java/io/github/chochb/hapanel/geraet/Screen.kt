@@ -138,6 +138,10 @@ object Screen : SensorEventListener {
     // Inhalt „Dashboard-Seite“: die Seite zeigt der Schoner selbst; Startseite erst beim Beenden (Saver.hide)
     private val homeBehindSaver = Runnable { if (saverShown && homeOnWake) { homedBehindSaver = true; if (!saverIsPage) onWake?.invoke() } }
     private var saverIsPage = false
+    /** ab 3.4.6b6 (#90): Dashboard-Schoner mit „Erstes Tippen schaltet“ – die Berührung geht an die (nur gedimmte) Seite. */
+    private var saverTapThrough = false
+    /** Schoner endet durch ein durchgereichtes Tippen: Seite nicht wechseln (das Tippen gilt der gezeigten Seite). */
+    var saverKeepPage = false
     /** Startseite wurde hinter dem Schoner gesetzt: beim Beenden nicht zur vorigen Seite zurück */
     var homedBehindSaver = false; private set
     /** Helligkeit für „an“ (0–255), beim ersten Start aus der Datei übernommen. */
@@ -221,6 +225,7 @@ object Screen : SensorEventListener {
         saverAfter = c.optInt("after", 60).coerceIn(5, 3600)
         saverDim = c.optInt("dim", 0).coerceIn(0, 100)
         saverIsPage = c.optString("content") == "dashboard"
+        saverTapThrough = saverIsPage && c.optBoolean("tap_through")
         if (!saverEnabled) saverHold = false
         if (!saverEnabled && saverShown) hideSaver("ausgeschaltet") else rearm()
         sensors(proximityTarget != "none", autoBrightness)
@@ -595,6 +600,13 @@ object Screen : SensorEventListener {
             if (saverPassThrough?.invoke(saverTapId) == true) {
                 saverPass = true; saverSwallow = false; saverGest = false; saverTapId = null; saverDownId = null
                 handler.removeCallbacks(sleepLater); handler.removeCallbacks(saverLater)
+                return TOUCH_PASS
+            }
+            // ab 3.4.6b6 (#90): Dashboard-Schoner mit „Erstes Tippen schaltet“ – Schoner endet, die Berührung wirkt auf der Seite
+            // (nicht auf Live-Badges/-Aktivitäten im Schoner: die behalten ihr eigenes Tippen)
+            if (saverTapThrough && saverTapId == null) {
+                saverTapId = null; saverDownId = null; swallow = false; wakeMoved = false; saverKeepPage = true
+                hideSaver("Berührung")
                 return TOUCH_PASS
             }
             saverSwallow = true

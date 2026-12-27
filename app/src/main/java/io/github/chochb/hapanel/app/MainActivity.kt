@@ -100,7 +100,7 @@ class MainActivity : Activity(), HaClient.Listener {
         Screen.onWake = { handler.post { MoreInfo.current?.dismiss(); leaveTempDashboard(); wakeView()?.let { if (viewIndex != it) { lastSwipeDir = 0; viewIndex = it; viewExplicit = false; navPending = true; render() } } } }
         // ab 2.16 (HP-043): Bildschirmschoner-Ansicht
         Saver.attach(this)
-        Screen.onSaver = { show -> handler.post { if (show) { leaveTempDashboard(); Saver.show(this) } else Saver.hide(this) } }
+        Screen.onSaver = { show -> handler.post { if (show) { leaveTempDashboard(); Saver.show(this) } else { val keep = Screen.saverKeepPage; Screen.saverKeepPage = false; Saver.hide(this, restore = !keep) } } }
         if (Screen.saverShown) handler.post { Saver.show(this) }
         // ab 2.22: Tippen im Schoner auf Wetter/Wiedergabe → Details der Entität
         // ab 2.47 (HP-116): Live-Badges im Schoner zuerst
