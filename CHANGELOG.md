@@ -3,6 +3,14 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6rc1
+
+Release candidate. Works with integration 3.1.2 and later.
+
+### Bug fixes
+
+- **M3 media card looked different from the browser** (m3-cards 2.20): in the compact layout the time, the progress wave and the remaining time (or a "Live" field) now share one row with the output and library buttons, as in the original. "+N" for further players sits next to the device name instead of floating over the skip button. `collapsible` works: a chevron at the end of the row folds the playing card to the mini row (remembered per card, or in `collapse_state_entity`; `default_collapsed`, `fold_when_idle`). Live streams show a short wave travelling along the bar instead of an empty track. Times past an hour read like the original (66:07 instead of 1:06:07). `active_fill` fills the card with the cover colour at 45 % and opaque, also on glass themes, and a black-and-white cover gives its grey instead of the default lilac.
+
 ## 3.4.6b9
 
 Beta. Works with integration 3.1.2 and later.
