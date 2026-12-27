@@ -34,4 +34,16 @@ class VoiceTimersTest {
         assertEquals("1 h 30 min", Notifications.durationLabel(5400))
         assertEquals("2 h", Notifications.durationLabel(7200))
     }
+
+    @Test fun runningTimerHasButtons() {
+        val d = VoiceTimers.liveItem("t4", "Tee", total = 300, left = 200, active = true).getJSONObject("data")
+        assertEquals("t4", d.getString("voice_timer_id"))
+        val a = d.getJSONArray("actions")
+        assertEquals(3, a.length())
+        assertEquals(VoiceTimers.ACT_ADD, a.getJSONObject(0).getString("action"))
+        assertEquals(300, a.getJSONObject(0).getInt("duration"))
+        assertEquals("duration", a.getJSONObject(1).getString("behavior"))
+        assertEquals(VoiceTimers.ACT_SET, a.getJSONObject(1).getString("action"))
+        assertEquals(VoiceTimers.ACT_CANCEL, a.getJSONObject(2).getString("action"))
+    }
 }

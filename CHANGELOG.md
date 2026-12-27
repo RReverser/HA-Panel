@@ -3,6 +3,21 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6rc3
+
+Release candidate. Works with integration 3.1.2 and later; the timer buttons in a running timer need integration 3.2.7b1.
+
+### Improvements
+
+- **Change a running voice timer:** tapping the live activity of a running timer (bar, expanded badge or on the screensaver) shows *+5 min*, *Time left …* (slider card, sets the remaining time) and *Stop*. Before, buttons only appeared once the timer had ended. In general, tapping a live activity without its own tap action or entity now shows or hides its buttons; on the screensaver they show right away.
+- **Timer end sound per display:** the integration can now switch the display sound at the timer end off or pick it (system sound, alarm or one of the voice assistant tones).
+- **Timer end without buttons:** an ended timer is done – the end notification (integration 3.2.7b1) only shows that it has ended. Tapping or swiping it confirms it and it disappears on every display; extending is done while the timer is running.
+
+### New notification options
+
+- `sound_repeat` up to 200 (every 3 s, i.e. 10 min) – the integration's *until confirmed* ringing; tapping or swiping the notification ends it.
+- `sound: alarm` plays the alarm sound (about 3 s), `sound: blip | chime | computer | robot | click` one of the voice assistant tones.
+
 ## 3.4.6rc2
 
 Release candidate. Works with integration 3.1.2 and later; the timer end notification needs integration 3.2.6b9.

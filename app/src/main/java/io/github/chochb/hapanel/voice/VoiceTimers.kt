@@ -12,12 +12,16 @@ import org.json.JSONObject
 // it follows the display's live settings (bar under the header or live badge, screensaver, swipe = collapse) instead of
 // its own pill top right that covered the dashboard. The end comes from the integration (3.2.6b9+) as a normal
 // notification with timer buttons (+5 min, choose duration, done), the same buttons any automation can send.
+// ab 3.4.6rc3 the running timer carries buttons too (+5 min, set remaining time, stop); tapping it shows them.
 object VoiceTimers {
     private class T(val id: String, var name: String, var total: Int, var left: Int, var active: Boolean, var at: Long)
 
     private val timers = LinkedHashMap<String, T>()
     private val handler = Handler(Looper.getMainLooper())
     private const val TAG = "voice_timer:"
+    const val ACT_ADD = "HAPANEL_TIMER_ADD"
+    const val ACT_SET = "HAPANEL_TIMER_SET"
+    const val ACT_CANCEL = "HAPANEL_TIMER_CANCEL"
 
 
     fun onEvent(a: Activity, ev: JSONObject) {
@@ -53,6 +57,12 @@ object VoiceTimers {
         val d = JSONObject().put("live_update", true).put("importance", "low")
             .put("notification_icon", if (active) "mdi:timer-outline" else "mdi:timer-pause-outline")
         if (total > 0) d.put("progress", (left.coerceIn(0, total) * 100L / total).toInt()).put("progress_max", 100)
+        // ab 3.4.6rc3: Tasten auch im laufenden Timer (Tippen auf die Aktivität blendet sie ein); die Integration
+        // (ab 3.2.7b1) erkennt die Kennung voice_timer:<id> und ändert den laufenden HA-Timer
+        d.put("voice_timer_id", id).put("actions", org.json.JSONArray()
+            .put(JSONObject().put("action", ACT_ADD).put("title", I18n.s(R.string.timer_plus5)).put("duration", 300))
+            .put(JSONObject().put("action", ACT_SET).put("title", I18n.s(R.string.timer_remaining) + " …").put("behavior", "duration").put("duration", left.coerceAtLeast(60)))
+            .put(JSONObject().put("action", ACT_CANCEL).put("title", I18n.s(R.string.timer_stop))))
         val n = JSONObject().put("tag", TAG + id).put("title", label(name)).put("data", d)
         if (active) { d.put("chronometer", true).put("badge_text", "auto"); n.put("when_ms", now + left * 1000L) }
         else d.put("badge_text", fmt(left))

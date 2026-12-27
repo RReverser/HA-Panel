@@ -9,6 +9,14 @@ class NotificationsTest {
         assertEquals(30_000L, Notifications.peekMs(org.json.JSONObject("""{"actions_visible":true}""")))
         assertEquals(8_000L, Notifications.peekMs(org.json.JSONObject()))
     }
+    @Test fun peekLongerWithButtons() =
+        assertEquals(30_000L, Notifications.peekMs(org.json.JSONObject("""{"actions":[{"action":"X"}]}""")))
+    @Test fun soundNames() {
+        assertEquals("alarm", Notifications.soundName(org.json.JSONObject("""{"sound":"alarm"}""")))
+        assertEquals("chime", Notifications.soundName(org.json.JSONObject("""{"sound":"Chime"}""")))
+        assertEquals("default", Notifications.soundName(org.json.JSONObject("""{"sound":true}""")))
+        assertEquals("default", Notifications.soundName(org.json.JSONObject("""{"sound":"bing.wav"}""")))
+    }
     @Test fun countdownMinutes() = assertEquals("4:05", Notifications.clock(1_000_000L + 245_000L, 1_000_000L))
     @Test fun countdownHours() = assertEquals("1:02:03", Notifications.clock(3_723_000L, 0L))
     @Test fun elapsedAfterWhen() = assertEquals("0:10", Notifications.clock(0L, 10_000L))

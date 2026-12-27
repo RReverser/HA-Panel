@@ -249,6 +249,7 @@ object Notifications {
             val n = items.firstOrNull { it.optString("tag") == id.removePrefix(LIVE_CARD) } ?: return
             if (Screen.saverShown) { handler.removeCallbacks(unpeek); handler.postDelayed(unpeek, 8000) }
             if (!runAction(n, false, popup = true)) entOf(data(n))?.let { entityPopup(it) }
+                ?: run { if (truthy(data(n).opt("voice_timer")) && !n.optBoolean("local")) dismiss(n.optString("tag")) }
             return
         }
         val tag = id.removePrefix(LIVE_TARGET)
@@ -273,8 +274,9 @@ object Notifications {
         handler.removeCallbacks(unpeek); handler.postDelayed(unpeek, PEEK_OPEN_MS)
     }
     private const val PEEK_OPEN_MS = 15_000L
-    /** ab 3.4.6rc2: Aktivität mit sichtbaren Tasten (z. B. Timer-Ende) bleibt im Schoner 30 s aufgeklappt, sonst 8 s. */
-    internal fun peekMs(d: JSONObject): Long = if (truthy(d.opt("actions_visible"))) 30_000L else 8_000L
+    /** ab 3.4.6rc2: Aktivität mit Tasten (z. B. Timer) bleibt im Schoner 30 s aufgeklappt, sonst 8 s. */
+    internal fun peekMs(d: JSONObject): Long = if (truthy(d.opt("actions_visible")) || hasActions(d)) 30_000L else 8_000L
+    private fun hasActions(d: JSONObject) = (d.optJSONArray("actions")?.length() ?: 0) > 0
 
     fun isLiveTarget(id: String) = id.startsWith(LIVE_TARGET) || id.startsWith(LIVE_CARD)
 
@@ -493,10 +495,11 @@ object Notifications {
         if (alert && !(live && !liveVisible()) && seen.add(tag + ":" + n.optLong("created")) && !muted(tag)) {
             wakeFor(d)
             if (wantsSound(d)) {
-                playSound()
+                val name = soundName(d)
+                playSound(name)
                 // ab 3.4.6rc2: data.sound_repeat = Ton mehrmals (alle 3 s), solange die Mitteilung da ist
-                for (i in 1 until d.optInt("sound_repeat", 1).coerceIn(1, 10))
-                    handler.postDelayed({ if (items.any { it.optString("tag") == tag && !muted(tag) }) playSound() }, i * 3000L)
+                for (i in 1 until d.optInt("sound_repeat", 1).coerceIn(1, 200))  // ab 3.4.6rc3: bis 200 (= 10 min, „bis zur Bestätigung“)
+                    handler.postDelayed({ if (items.any { it.optString("tag") == tag && !muted(tag) }) playSound(name) }, i * 3000L)
             }
             if (!live) showBanner(n)
             // ab 2.54 (HP-129): data.popup = Karte sofort zeigen
@@ -664,7 +667,9 @@ object Notifications {
         }
         dlg.content.addView(sl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dpi(48)).apply { topMargin = a.dpi(12) })
         dlg.footerAction(I18n.s(R.string.ntf_cancel), false) { dlg.dismiss() }
-        dlg.footerAction(I18n.s(R.string.timer_start), true) { dlg.dismiss(); action(n, act, steps[idx] * 60) }
+        // ab 3.4.6rc3: laufender Timer (HAPANEL_TIMER_SET) setzt die Restzeit → „Übernehmen“ statt „Starten“
+        val ok = if (act.optString("action") == VoiceTimers.ACT_SET) R.string.timer_apply else R.string.timer_start
+        dlg.footerAction(I18n.s(ok), true) { dlg.dismiss(); action(n, act, steps[idx] * 60) }
         dlg.show()
     }
 
@@ -791,7 +796,7 @@ object Notifications {
     private fun wantsSound(d: JSONObject): Boolean {
         val v = d.opt("sound")
         if (v == false || v == "false" || v == "none" || v == "off" || v == 0) return false
-        if (truthy(v) || v == "default" || v == "on") return true
+        if (truthy(v) || v == "default" || v == "on" || v == "alarm" || (v is String && v in ToneSynth.IDS)) return true
         return when (soundSetting()) { "all" -> true; "off" -> false; else -> loud(d) }
     }
 
@@ -799,18 +804,31 @@ object Notifications {
      * Mitteilungston über die Medien-Lautstärke (ab 1.88): Der Mitteilungs-Stream ist an den Displays oft stumm
      * (z. B. .120: Lautstärke 0), die Medien-Lautstärke nicht.
      */
-    fun playSound() {
+    fun playSound(name: String = "default") {
         val a = host ?: return
+        // ab 3.4.6rc3: data.sound als Name – Töne des Sprachassistenten (blip, chime …) oder „alarm“ (Weckton)
+        if (name in ToneSynth.IDS) { Tones.play(name, 100); AppLog.add("Mitteilung: Ton $name"); return }
         runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val alarm = name == "alarm"
+            val uri = (if (alarm) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) else null)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             val r = RingtoneManager.getRingtone(a, uri) ?: return
             r.audioAttributes = android.media.AudioAttributes.Builder()
                 .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            ringing?.let { old -> runCatching { old.stop() } }
+            ringing = r
             r.play()
-            AppLog.add("Mitteilung: Ton")
+            // Wecktöne laufen lange: nach knapp 3 s stoppen, damit sound_repeat sauber im 3-s-Takt klingt
+            if (alarm) handler.postDelayed({ runCatching { r.stop() }; if (ringing === r) ringing = null }, 2800)
+            AppLog.add("Mitteilung: Ton" + if (alarm) " (Wecker)" else "")
         }.onFailure { AppLog.add("Mitteilung: Ton nicht abspielbar: ${it.message}") }
     }
+    private var ringing: android.media.Ringtone? = null
+
+    /** Name des Tons aus data.sound: „alarm“ oder ein Ton des Sprachassistenten, sonst „default“. */
+    internal fun soundName(d: JSONObject): String =
+        d.optString("sound").lowercase().takeIf { it == "alarm" || it in ToneSynth.IDS } ?: "default"
 
     /** Fläche deckend: Dialogfarbe des Themes über dem Seitenhintergrund (Glas-Themes haben halbtransparente Karten). */
     private fun surface(): Int {
@@ -1088,7 +1106,8 @@ object Notifications {
         d.optJSONArray("actions")?.takeIf { it.length() > 0 }?.let { acts ->
             // ab 3.4.6rc2: data.actions_visible = Tasten gleich zeigen (z. B. Timer-Ende), sonst erst beim Halten
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
-                visibility = if (truthy(d.opt("actions_visible"))) View.VISIBLE else View.GONE }
+                // ab 3.4.6rc3: im Schoner aufgeklappt gleich sichtbar (dort ist Halten unpraktisch)
+                visibility = if (truthy(d.opt("actions_visible")) || (Screen.saverShown && peekTag == tag)) View.VISIBLE else View.GONE }
             actRow = row
             for (i in 0 until minOf(3, acts.length())) {
                 val act = acts.optJSONObject(i) ?: continue
@@ -1124,7 +1143,11 @@ object Notifications {
             card.setOnClickListener {
                 // ab 3.0b7: im Schoner wie bisher (2.54b5) – „Schoner schließen“ beendet ihn beim Tippen
                 if (Screen.saverShown && peekTag == tag && saverTap() != "keep") Screen.hideSaver("Berührung")
+                // ab 3.4.6rc3: ohne Aktion und Entität blendet Tippen die Tasten ein/aus (z. B. laufender Timer)
+                // ab 3.4.6rc3: Ablaufmeldung eines Sprach-Timers (ohne Tasten) – Antippen = bestätigen, verschwindet überall
                 if (!runAction(n, false, popup = true)) entOf(d)?.let { entityPopup(it) }
+                    ?: actRow?.let { r -> r.visibility = if (r.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+                    ?: run { if (truthy(d.opt("voice_timer")) && !n.optBoolean("local")) dismiss(tag) }
             }
             // nach oben, rechts und ab 2.27b5 auch ganz links: einklappen, läuft als Dynamic Badge weiter;
             // löschen nur über halbes Wischen nach links und „Löschen“

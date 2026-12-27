@@ -247,7 +247,8 @@ object Voice {
     fun colorFor(wakeWord: String?) = if (isSecond(wakeWord)) color2 else VoiceOverlay.color
 
     /** ab 3.2b1: Ton vorhören (Auftrag voice_preview der Integration bzw. adb --es voice_tone <id>). */
-    fun preview(id: String, volume: Int) = Tones.play(id, volume)
+    // ab 3.4.6rc3: auch der Timer-Ton (Systemton „default“ bzw. Weckton „alarm“) über den Mitteilungsweg
+    fun preview(id: String, volume: Int) = if (id == "default" || id == "alarm") Notifications.playSound(id) else Tones.play(id, volume)
 
     /** Messmodus (adb --ei voice_bench 1..4): so viele Modelle laufen gleichzeitig, Zusatzmodelle lösen nichts aus.
      *  Jede Minute eine Zeile im App-Log mit Rechenzeit je Modell und CPU des Mikrofon-Threads. */
