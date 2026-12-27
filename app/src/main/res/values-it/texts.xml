@@ -197,6 +197,7 @@
     <string name="timer_duration" formatted="false">"Durata"</string>
     <string name="timer_name" formatted="false">"Nome"</string>
     <string name="timer_start" formatted="false">"Avvia"</string>
+    <string name="timer_start_title" formatted="false">"Avvia timer"</string>
     <string name="timer_plus5" formatted="false">"+5 min"</string>
     <string name="timer_stop" formatted="false">"Ferma"</string>
     <string name="timer_remaining" formatted="false">"Tempo rimanente"</string>

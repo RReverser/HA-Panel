@@ -252,6 +252,8 @@ internal fun MainActivity.buildSettingsPage(): LinearLayout {
     val (msgCard, mBox) = card(I18n.s(R.string.settings_notifications), "mdi:message-badge-outline")
     val mList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     mBox.addRow(mList)
+    // ab 3.4.6rc4: lokaler Timer (läuft ohne HA, erscheint als Live-Aktivität oben in der Liste)
+    actionRow(mBox, "mdi:timer-plus-outline", I18n.s(R.string.timer_start_title), I18n.s(R.string.timer_start)) { VoiceTimers.pickLocal() }
     var mShown = ""
     refreshers += {
         val sig = Notifications.items.joinToString("|") { it.optString("tag") + it.optLong("created") + it.optString("message") }

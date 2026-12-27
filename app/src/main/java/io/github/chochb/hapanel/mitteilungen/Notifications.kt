@@ -42,6 +42,13 @@ object Notifications {
     private val expanded = HashSet<String>()
     /** ab 2.47: im Schoner kurz gezeigte Aktivität (Tippen auf ihr Badge, „Schoner bleibt“) */
     private var peekTag: String? = null
+    // ab 3.4.6rc4: per Tippen/Halten eingeblendete Tasten bleiben beim Neuzeichnen (Timer-Takt) offen
+    private val openActs = HashSet<String>()
+    private fun toggleActs(r: View, tag: String) {
+        val show = r.visibility != View.VISIBLE
+        r.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) openActs.add(tag) else openActs.remove(tag)
+    }
     private val unpeek = Runnable { peekTag = null; refresh() }
 
     /** Darstellung des Leuchtbalkens (Einstellungsseite, Prefs „live_glow“). */
@@ -249,7 +256,7 @@ object Notifications {
             val n = items.firstOrNull { it.optString("tag") == id.removePrefix(LIVE_CARD) } ?: return
             if (Screen.saverShown) { handler.removeCallbacks(unpeek); handler.postDelayed(unpeek, 8000) }
             if (!runAction(n, false, popup = true)) entOf(data(n))?.let { entityPopup(it) }
-                ?: run { if (truthy(data(n).opt("voice_timer")) && !n.optBoolean("local")) dismiss(n.optString("tag")) }
+                ?: run { if (truthy(data(n).opt("voice_timer")) && (!n.optBoolean("local") || n.optBoolean("local_alert"))) dismiss(n.optString("tag")) }
             return
         }
         val tag = id.removePrefix(LIVE_TARGET)
@@ -520,9 +527,14 @@ object Notifications {
         refresh()
     }
 
+    /** ab 3.4.6rc4: Ablaufmeldung eines lokalen Timers – meldet sich wie eine Mitteilung (Ton, Wecken, Leuchtrand),
+     *  bleibt beim Abgleich erhalten; Antippen/Wegwischen entfernt sie nur am Display. */
+    fun addLocalAlert(n: JSONObject) = add(n.put("local", true).put("local_alert", true))
+
     private fun isLocal(tag: String) = items.any { it.optString("tag") == tag && it.optBoolean("local") }
 
     fun clear(tag: String) {
+        openActs.remove(tag)
         if (items.removeAll { it.optString("tag") == tag }) refresh()
         if (bannerTag == tag) hideBanner()
     }
@@ -628,12 +640,16 @@ object Notifications {
     /** Weggewischt/geschlossen: entfernen und melden (mobile_app_notification_cleared). */
     fun dismiss(tag: String) {
         // ab 3.4.6rc2: lokale Live-Aktivität (Sprach-Timer) läuft weiter, wird nur eingeklappt
-        if (isLocal(tag)) { collapse(tag); return }
+        if (isLocal(tag)) {
+            if (items.none { it.optString("tag") == tag && it.optBoolean("local_alert") }) { collapse(tag); return }
+            // ab 3.4.6rc4: Ablaufmeldung eines lokalen Timers – weg und melden (Integration räumt die Spiegel ab)
+            clear(tag); send(JSONObject().put("op", "dismiss").put("tag", tag)); return
+        }
         clear(tag)
         send(JSONObject().put("op", "dismiss").put("tag", tag))
     }
 
-    fun dismissAll() { for (t in items.filter { !it.optBoolean("local") }.map { it.optString("tag") }) dismiss(t) }
+    fun dismissAll() { for (t in items.filter { !it.optBoolean("local") || it.optBoolean("local_alert") }.map { it.optString("tag") }) dismiss(t) }
 
     private fun action(n: JSONObject, a: JSONObject, duration: Int? = null) {
         val key = a.optString("action")
@@ -641,6 +657,10 @@ object Notifications {
         if (key == "URI") { open(a.optString("uri")); if (!isSticky(n)) { hideBanner() }; return }
         // ab 3.4.6rc2: behavior duration – erst Laufzeit wählen (kleine Karte mit Schieberegler), dann wie jede Taste
         if (duration == null && a.optString("behavior") == "duration") { pickDuration(n, a); return }
+        // ab 3.4.6rc4: Tasten eines lokalen Timers wirken nur in der App (läuft ohne HA)
+        if (tag.startsWith("voice_timer:" + VoiceTimers.LOCAL) && VoiceTimers.localAction(tag.removePrefix("voice_timer:"), key, duration)) {
+            if (bannerTag == tag) hideBanner(); return
+        }
         send(JSONObject().put("op", "action").put("tag", tag).put("action", key).apply { if (duration != null) put("duration", duration) })
         // wie Companion: Taste schließt die Mitteilung, außer sticky/live (die Integration entfernt sie ebenso)
         if (!isSticky(n) && !isLive(n)) clear(tag) else if (bannerTag == tag) hideBanner()
@@ -649,27 +669,32 @@ object Notifications {
 
     /** Laufzeit-Karte (behavior duration): 1–120 min, Start schickt die Taste mit duration in s. */
     private fun pickDuration(n: JSONObject, act: JSONObject) {
+        // ab 3.4.6rc3: laufender Timer (HAPANEL_TIMER_SET) setzt die Restzeit → „Übernehmen“ statt „Starten“
+        val ok = if (act.optString("action") == VoiceTimers.ACT_SET) R.string.timer_apply else R.string.timer_start
+        durationDialog(act.optString("title").trimEnd('…', ' ').ifEmpty { I18n.s(R.string.timer_duration) },
+            n.optString("title").ifEmpty { n.optString("message") }.take(60), act.optInt("duration", 300), ok, accent(data(n))) { s -> action(n, act, s) }
+    }
+
+    /** Kleine Karte mit Schieberegler für eine Dauer (1–120 min); ab 3.4.6rc4 auch für „Timer starten“. */
+    fun durationDialog(title: String, sub: String, startSec: Int, okRes: Int, color: Int = C.PRIMARY, onOk: (Int) -> Unit) {
         val a = host ?: return
         val steps = DURATION_STEPS
-        val start = (act.optInt("duration", 300) / 60).coerceIn(steps.first(), steps.last())
+        val start = (startSec / 60).coerceIn(steps.first(), steps.last())
         var idx = steps.indexOfFirst { it >= start }.coerceAtLeast(0)
-        val dlg = HaDialog(a, act.optString("title").trimEnd('…', ' ').ifEmpty { I18n.s(R.string.timer_duration) },
-            n.optString("title").ifEmpty { n.optString("message") }.take(60))
+        val dlg = HaDialog(a, title, sub)
         dlg.content.setPadding(a.space(6), a.space(4), a.space(6), a.space(4))
         val value = TextView(a).apply { haFont("l", 32f, "medium", 500); setTextColor(C.TEXT); gravity = Gravity.CENTER }
         fun show() { value.text = durationLabel(steps[idx] * 60) }
         show()
         dlg.content.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val sl = HaSlider(a) { f -> idx = (f * (steps.size - 1)).roundToInt(); show() }.apply {
-            color = accent(data(n)); showHandle = true
+            this.color = color; showHandle = true
             onDrag = { f -> idx = (f * (steps.size - 1)).roundToInt(); show() }
             set(idx / (steps.size - 1f))
         }
         dlg.content.addView(sl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dpi(48)).apply { topMargin = a.dpi(12) })
         dlg.footerAction(I18n.s(R.string.ntf_cancel), false) { dlg.dismiss() }
-        // ab 3.4.6rc3: laufender Timer (HAPANEL_TIMER_SET) setzt die Restzeit → „Übernehmen“ statt „Starten“
-        val ok = if (act.optString("action") == VoiceTimers.ACT_SET) R.string.timer_apply else R.string.timer_start
-        dlg.footerAction(I18n.s(ok), true) { dlg.dismiss(); action(n, act, steps[idx] * 60) }
+        dlg.footerAction(I18n.s(okRes), true) { dlg.dismiss(); onOk(steps[idx] * 60) }
         dlg.show()
     }
 
@@ -850,7 +875,7 @@ object Notifications {
     }
 
     /** Laufzeit „5 min“, „1 h 30 min“. */
-    fun durationLabel(s: Int): String { val h = s / 3600; val m = s % 3600 / 60; return if (h > 0) (if (m > 0) "$h h $m min" else "$h h") else "$m min" }
+    fun durationLabel(s: Int): String { val h = s / 3600; val m = s % 3600 / 60; return if (h > 0) (if (m > 0) "$h h $m min" else "$h h") else if (m == 0) "${s.coerceAtLeast(0)} s" else "$m min" }
     private val DURATION_STEPS = (1..10).toList() + listOf(12, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 105, 120)
 
     /**
@@ -1107,7 +1132,7 @@ object Notifications {
             // ab 3.4.6rc2: data.actions_visible = Tasten gleich zeigen (z. B. Timer-Ende), sonst erst beim Halten
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
                 // ab 3.4.6rc3: im Schoner aufgeklappt gleich sichtbar (dort ist Halten unpraktisch)
-                visibility = if (truthy(d.opt("actions_visible")) || (Screen.saverShown && peekTag == tag)) View.VISIBLE else View.GONE }
+                visibility = if (truthy(d.opt("actions_visible")) || tag in openActs || (Screen.saverShown && peekTag == tag)) View.VISIBLE else View.GONE }
             actRow = row
             for (i in 0 until minOf(3, acts.length())) {
                 val act = acts.optJSONObject(i) ?: continue
@@ -1134,7 +1159,7 @@ object Notifications {
         outer.addView(under, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         outer.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.setOnLongClickListener {
-            if (!runAction(n, true)) actRow?.let { r -> r.visibility = if (r.visibility == View.VISIBLE) View.GONE else View.VISIBLE; if (!live) handler.removeCallbacks(hideLater) }
+            if (!runAction(n, true)) actRow?.let { r -> toggleActs(r, tag); if (!live) handler.removeCallbacks(hideLater) }
             true
         }
         if (live) {
@@ -1146,8 +1171,8 @@ object Notifications {
                 // ab 3.4.6rc3: ohne Aktion und Entität blendet Tippen die Tasten ein/aus (z. B. laufender Timer)
                 // ab 3.4.6rc3: Ablaufmeldung eines Sprach-Timers (ohne Tasten) – Antippen = bestätigen, verschwindet überall
                 if (!runAction(n, false, popup = true)) entOf(d)?.let { entityPopup(it) }
-                    ?: actRow?.let { r -> r.visibility = if (r.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
-                    ?: run { if (truthy(d.opt("voice_timer")) && !n.optBoolean("local")) dismiss(tag) }
+                    ?: actRow?.let { r -> toggleActs(r, tag) }
+                    ?: run { if (truthy(d.opt("voice_timer")) && (!n.optBoolean("local") || n.optBoolean("local_alert"))) dismiss(tag) }
             }
             // nach oben, rechts und ab 2.27b5 auch ganz links: einklappen, läuft als Dynamic Badge weiter;
             // löschen nur über halbes Wischen nach links und „Löschen“

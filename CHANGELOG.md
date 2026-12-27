@@ -3,6 +3,17 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6rc4
+
+Release candidate. Works with integration 3.1.2 and later; mirroring, the action *Start timer* and the event `hapanel_timer_finished` need integration 3.2.7b3.
+
+### New features
+
+- **Local timers without voice and without HA:** new gesture/key function *Start timer* and a *Start timer* row on the display's settings page (Notifications card). A slider picks the duration, the timer runs entirely in the app – also without a connection to Home Assistant – as the same live activity as a voice timer, with *+5 min*, *Time left …* and *Stop*. It survives an app restart.
+- **Timer end on the display itself:** a local timer ends with the same end notification as a voice timer, following the display's timer settings (notification, sound, ringing, glowing edge). If HA is reachable the app reports the end (event `hapanel_timer_finished`).
+- **Timers of other displays:** with *Show timers of other displays* (integration) a timer running on another display appears with the same live activity and buttons, the display name underneath. The buttons change the timer where it runs.
+- **Start from automations:** the integration action *Start timer* (and the blueprint *HA Panel – Timer*) starts the same local timer.
+
 ## 3.4.6rc3
 
 Release candidate. Works with integration 3.1.2 and later; the timer buttons in a running timer need integration 3.2.7b1.

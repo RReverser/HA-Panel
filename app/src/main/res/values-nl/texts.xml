@@ -197,6 +197,7 @@
     <string name="timer_duration" formatted="false">"Duur"</string>
     <string name="timer_name" formatted="false">"Naam"</string>
     <string name="timer_start" formatted="false">"Starten"</string>
+    <string name="timer_start_title" formatted="false">"Timer starten"</string>
     <string name="timer_plus5" formatted="false">"+5 min"</string>
     <string name="timer_stop" formatted="false">"Stoppen"</string>
     <string name="timer_remaining" formatted="false">"Resterende tijd"</string>

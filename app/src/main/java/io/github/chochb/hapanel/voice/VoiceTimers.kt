@@ -1,6 +1,7 @@
 package io.github.chochb.hapanel
 
 import android.app.Activity
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -13,8 +14,13 @@ import org.json.JSONObject
 // its own pill top right that covered the dashboard. The end comes from the integration (3.2.6b9+) as a normal
 // notification with timer buttons (+5 min, choose duration, done), the same buttons any automation can send.
 // ab 3.4.6rc3 the running timer carries buttons too (+5 min, set remaining time, stop); tapping it shows them.
+// ab 3.4.6rc4 local timers (id "local-…"): started by gesture, key or the settings page, run entirely in the app without
+// HA (buttons act locally, survive an app restart). At the end the app shows the end notification itself with the
+// display's timer settings (notification, sound, ringing, glowing edge) and reports it to the integration if reachable
+// (event hapanel_timer_finished).
 object VoiceTimers {
-    private class T(val id: String, var name: String, var total: Int, var left: Int, var active: Boolean, var at: Long)
+    private class T(val id: String, var name: String, var total: Int, var left: Int, var active: Boolean, var at: Long,
+                    val local: Boolean = false, var origin: String = "")
 
     private val timers = LinkedHashMap<String, T>()
     private val handler = Handler(Looper.getMainLooper())
@@ -22,19 +28,32 @@ object VoiceTimers {
     const val ACT_ADD = "HAPANEL_TIMER_ADD"
     const val ACT_SET = "HAPANEL_TIMER_SET"
     const val ACT_CANCEL = "HAPANEL_TIMER_CANCEL"
-
+    const val LOCAL = "local-"
+    private const val END_TAG = "timer_"
+    private const val ALERT = "#ff9f1a"
+    private val RING = mapOf("short" to 3, "until_confirmed" to 200)
+    private var ctx: Context? = null
+    /** Stand eines lokalen Timers an die Integration melden (op started|updated|cancelled|finished, id, name, total, left);
+     *  sie gibt ihn an Displays mit „Timer anderer Displays zeigen“ weiter und löst beim Ablauf hapanel_timer_finished aus. */
+    var onReport: ((String, String, String, Int, Int) -> Unit)? = null
+    private fun report(op: String, t: T) { runCatching { onReport?.invoke(op, t.id, t.name, t.total, (leftMs(t) / 1000).toInt().coerceAtLeast(0)) } }
+    /** Zuletzt gewählte Dauer (s) für „Timer starten“. */
+    private var lastDuration = 300
 
     fun onEvent(a: Activity, ev: JSONObject) {
         val t = ev.optJSONObject("timer") ?: return
         val id = t.optString("id").ifEmpty { return }
         val name = t.optString("name")
+        // ab 3.4.6rc4: Timer eines anderen Displays (Integration spiegelt ihn, origin = dessen Name)
+        val origin = ev.optString("origin")
+        if (timers[id]?.local == true) return  // eigener lokaler Timer kommt nie gespiegelt zurück
         when (ev.optString("event")) {
             "cancelled" -> { timers.remove(id); Notifications.clear(TAG + id) }
             "finished" -> { timers.remove(id); Notifications.clear(TAG + id) }
             else -> {
                 val x = timers.getOrPut(id) { T(id, name, 0, 0, true, 0) }
                 x.name = name; x.total = t.optInt("total"); x.left = t.optInt("left"); x.active = t.optBoolean("active", true)
-                x.at = SystemClock.elapsedRealtime()
+                x.at = SystemClock.elapsedRealtime(); x.origin = origin
                 publish(x)
             }
         }
@@ -53,7 +72,8 @@ object VoiceTimers {
     private fun label(name: String) = name.ifEmpty { I18n.s(R.string.timer_default) }
 
     /** Timer as live activity in the format of the notify service (live_update, chronometer + when_ms, progress). */
-    internal fun liveItem(id: String, name: String, total: Int, left: Int, active: Boolean, now: Long = System.currentTimeMillis()): JSONObject {
+    internal fun liveItem(id: String, name: String, total: Int, left: Int, active: Boolean, now: Long = System.currentTimeMillis(),
+                          local: Boolean = id.startsWith(LOCAL), origin: String = ""): JSONObject {
         val d = JSONObject().put("live_update", true).put("importance", "low")
             .put("notification_icon", if (active) "mdi:timer-outline" else "mdi:timer-pause-outline")
         if (total > 0) d.put("progress", (left.coerceIn(0, total) * 100L / total).toInt()).put("progress_max", 100)
@@ -66,24 +86,132 @@ object VoiceTimers {
         val n = JSONObject().put("tag", TAG + id).put("title", label(name)).put("data", d)
         if (active) { d.put("chronometer", true).put("badge_text", "auto"); n.put("when_ms", now + left * 1000L) }
         else d.put("badge_text", fmt(left))
-        return n.put("message", if (active) I18n.s(R.string.timer_voice) else I18n.s(R.string.timer_paused) + " · " + fmt(left))
+        val running = if (origin.isNotEmpty()) origin else if (local) Notifications.durationLabel(total) else I18n.s(R.string.timer_voice)
+        return n.put("message", if (active) running else I18n.s(R.string.timer_paused) + " · " + fmt(left))
     }
 
-    private fun publish(t: T) = Notifications.putLocal(liveItem(t.id, t.name, t.total, left(t), t.active))
+    private fun publish(t: T) = Notifications.putLocal(liveItem(t.id, t.name, t.total, left(t), t.active, origin = t.origin))
 
-    // the bar under the header ticks by itself (chronometer); the progress and the minutes of a badge follow every 10 s
-    private val step = Runnable { timers.values.filter { it.active }.forEach { publish(it) }; schedule() }
+    private fun leftMs(t: T): Long = t.left * 1000L - (SystemClock.elapsedRealtime() - t.at)
+
+    // the bar under the header ticks by itself (chronometer); the progress and the minutes of a badge follow every 10 s;
+    // a local timer ends here (exactly on time: the next step waits at most until its end)
+    private val step = Runnable {
+        timers.values.filter { it.local && it.active && leftMs(it) <= 0 }.toList().forEach { finishLocal(it) }
+        timers.values.filter { it.active }.forEach { publish(it) }
+        schedule()
+    }
     private fun schedule() {
         handler.removeCallbacks(step)
-        if (timers.values.any { it.active }) handler.postDelayed(step, 10_000)
+        if (timers.values.none { it.active }) return
+        val end = timers.values.filter { it.local && it.active }.minOfOrNull { leftMs(it) } ?: Long.MAX_VALUE
+        handler.postDelayed(step, end.coerceIn(50, 10_000))
     }
 
-    /** Test without HA (adb --es voice_timer "90:Nudeln" starts, "done:Nudeln" finishes, "clear" removes all). */
+    // --- lokale Timer (ab 3.4.6rc4) -----------------------------------------------------------------------------
+
+    /** Nach dem Start der App: Einstellungen und laufende lokale Timer laden (abgelaufene enden sofort). */
+    fun restore(c: Context) {
+        ctx = c.applicationContext
+        val p = prefs() ?: return
+        lastDuration = p.getInt("last", 300)
+        val arr = runCatching { org.json.JSONArray(p.getString("local", "[]")) }.getOrNull() ?: return
+        val now = System.currentTimeMillis()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.startsWith(LOCAL) } ?: continue
+            if (timers.containsKey(id)) continue
+            val left = ((o.optLong("end") - now) / 1000).toInt()
+            val t = T(id, o.optString("name"), o.optInt("total"), left.coerceAtLeast(0), true, SystemClock.elapsedRealtime(), local = true)
+            timers[id] = t
+            if (left > 0) { publish(t); report("updated", t) }
+        }
+        schedule()
+    }
+
+    private fun prefs() = ctx?.getSharedPreferences("timers", Context.MODE_PRIVATE)
+
+    /** Nach dem (Neu-)Verbinden: laufende lokale Timer erneut melden (Spiegel-Displays holen sie nach). */
+    fun resend() { timers.values.filter { it.local && it.active }.forEach { report("updated", it) } }
+
+    private fun save() {
+        val now = System.currentTimeMillis()
+        val arr = org.json.JSONArray()
+        for (t in timers.values.filter { it.local })
+            arr.put(JSONObject().put("id", t.id).put("name", t.name).put("total", t.total).put("end", now + leftMs(t)))
+        prefs()?.edit()?.putString("local", arr.toString())?.putInt("last", lastDuration)?.apply()
+    }
+
+    /** Lokalen Timer starten (Geste, Taste, Einstellungsseite, Test). */
+    fun startLocal(seconds: Int, name: String = ""): String {
+        val s = seconds.coerceIn(1, 24 * 3600)
+        val id = LOCAL + java.lang.Long.toString(System.currentTimeMillis(), 36)
+        val t = T(id, name, s, s, true, SystemClock.elapsedRealtime(), local = true)
+        timers[id] = t
+        lastDuration = s
+        publish(t)
+        save()
+        schedule()
+        report("started", t)
+        AppLog.add("Timer lokal gestartet: ${label(name)} (${Notifications.durationLabel(s)})")
+        return id
+    }
+
+    /** „Timer starten“: Dauer per Schieberegler wählen (wie die Timer-Tasten), dann lokal starten. */
+    fun pickLocal() {
+        Notifications.durationDialog(I18n.s(R.string.timer_start_title), "", lastDuration, R.string.timer_start) { s -> startLocal(s) }
+    }
+
+    /** Taste an der Live-Aktivität eines lokalen Timers (true = erledigt, nichts an HA). */
+    fun localAction(id: String, key: String, duration: Int?): Boolean {
+        val t = timers[id]?.takeIf { it.local } ?: return false  // gespiegelter Timer → Integration → Ursprungs-App
+        val left = (leftMs(t) / 1000).toInt().coerceAtLeast(0)
+        when (key) {
+            ACT_ADD -> { val add = (duration ?: 300).coerceIn(1, 4 * 3600); t.left = left + add; t.total += add }
+            ACT_SET -> { val d = (duration ?: left).coerceIn(1, 24 * 3600); t.left = d; t.total = maxOf(t.total, d) }
+            ACT_CANCEL -> { report("cancelled", t); timers.remove(id); Notifications.clear(TAG + id); save(); schedule(); AppLog.add("Timer lokal gestoppt: ${label(t.name)}"); return true }
+            else -> return false
+        }
+        t.at = SystemClock.elapsedRealtime()
+        publish(t); save(); schedule(); report("updated", t)
+        AppLog.add("Timer lokal geändert: ${label(t.name)} (${fmt(t.left)})")
+        return true
+    }
+
+    /** Ablaufmeldung eines lokalen Timers im Format der Integration (voice_timer_end.end_data). */
+    internal fun endItem(id: String, name: String, total: Int, end: Boolean = Voice.timerEnd, sound: String = Voice.timerSound,
+                         ring: String = Voice.timerRing, edge: Boolean = Voice.timerEdge): JSONObject? {
+        if (!end) return null
+        val d = JSONObject().put("live_update", true).put("importance", "high")
+            .put("notification_icon", "mdi:timer-alert-outline").put("color", ALERT).put("badge_text", "0:00")
+            .put("sound", when (sound) { "off" -> false; "default", "" -> true; else -> sound }).put("sound_repeat", RING[ring] ?: 3)
+            .put("timer_name", name).put("voice_timer", true)
+        if (edge) d.put("edge_glow", ALERT)
+        return JSONObject().put("tag", END_TAG + id.takeLast(8).lowercase()).put("title", I18n.s(R.string.timer_finished_name, label(name)))
+            .put("message", if (total > 0) Notifications.durationLabel(total) else "").put("created", System.currentTimeMillis()).put("data", d)
+    }
+
+    private fun finishLocal(t: T) {
+        timers.remove(t.id)
+        Notifications.clear(TAG + t.id)
+        save()
+        AppLog.add("Timer lokal abgelaufen: ${label(t.name)}")
+        endItem(t.id, t.name, t.total)?.let { n ->
+            Notifications.addLocalAlert(n)
+            val tag = n.optString("tag")
+            handler.postDelayed({ Notifications.clear(tag) }, 600_000)  // wie die Integration: nach 10 min weg
+        }
+        report("finished", t)
+    }
+
+    /** Test without HA (adb --es voice_timer "90:Nudeln" starts, "done:Nudeln" finishes, "clear" removes all,
+     *  ab 3.4.6rc4 "local:90:Nudeln" starts a local timer). */
     fun test(a: Activity, arg: String) {
         val p = arg.split(":", limit = 2)
         val name = p.getOrNull(1).orEmpty()
         when {
-            p[0] == "clear" -> { timers.keys.forEach { Notifications.clear(TAG + it) }; timers.clear(); schedule() }
+            p[0] == "clear" -> { timers.keys.forEach { Notifications.clear(TAG + it) }; timers.clear(); save(); schedule() }
+            p[0] == "local" -> startLocal(name.substringBefore(":").toIntOrNull() ?: 60, name.substringAfter(":", ""))
             p[0] == "done" -> onEvent(a, JSONObject().put("event", "finished").put("timer", JSONObject().put("id", "test-$name").put("name", name)))
             else -> p[0].toIntOrNull()?.let { s ->
                 onEvent(a, JSONObject().put("event", "started").put("timer",

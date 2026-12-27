@@ -33,6 +33,7 @@ class VoiceTimersTest {
         assertEquals("5 min", Notifications.durationLabel(300))
         assertEquals("1 h 30 min", Notifications.durationLabel(5400))
         assertEquals("2 h", Notifications.durationLabel(7200))
+        assertEquals("25 s", Notifications.durationLabel(25))
     }
 
     @Test fun runningTimerHasButtons() {
@@ -45,5 +46,27 @@ class VoiceTimersTest {
         assertEquals("duration", a.getJSONObject(1).getString("behavior"))
         assertEquals(VoiceTimers.ACT_SET, a.getJSONObject(1).getString("action"))
         assertEquals(VoiceTimers.ACT_CANCEL, a.getJSONObject(2).getString("action"))
+    }
+
+    // ab 3.4.6rc4: lokale und gespiegelte Timer
+    @Test fun mirroredTimerShowsOrigin() {
+        val n = VoiceTimers.liveItem("t5", "Tee", total = 300, left = 200, active = true, origin = "Küche")
+        assertEquals("Küche", n.getString("message"))
+    }
+
+    @Test fun localTimerShowsDuration() =
+        assertEquals("5 min", VoiceTimers.liveItem("local-abc", "", total = 300, left = 120, active = true).getString("message"))
+
+    @Test fun localEndLikeIntegration() {
+        val n = VoiceTimers.endItem("local-kx3p9a2b", "Tee", 300, end = true, sound = "alarm", ring = "until_confirmed", edge = true)!!
+        val d = n.getJSONObject("data")
+        assertEquals("timer_kx3p9a2b", n.getString("tag"))
+        assertEquals("alarm", d.getString("sound"))
+        assertEquals(200, d.getInt("sound_repeat"))
+        assertEquals("#ff9f1a", d.getString("edge_glow"))
+        assertTrue(d.getBoolean("voice_timer"))
+        assertFalse(d.has("actions"))
+        assertEquals(false, VoiceTimers.endItem("local-x", "", 0, end = true, sound = "off", ring = "short", edge = false)!!.getJSONObject("data").get("sound"))
+        assertEquals(null, VoiceTimers.endItem("local-x", "", 0, end = false))
     }
 }

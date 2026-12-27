@@ -44,6 +44,11 @@ object Voice {
     @Volatile var espAudio = EspVoice.Audio(0, 0, 1f); private set
     /** ab 3.3.9b3 (Int#59): Manifest-URL des eigenen Aktivworts („custom“), leer = keins. */
     @Volatile var customUrl = ""; private set
+    // ab 3.4.6rc4: Ablauf lokaler Timer (Einstellungen der Konfigseite „Timer & Live-Aktivitäten“, voice_config timer_*)
+    var timerEnd = true; private set
+    var timerSound = "default"; private set
+    var timerRing = "short"; private set
+    var timerEdge = false; private set
     var sound = true; private set
     /** ab 3.4.4b6 („Sprache pausiert“, z. B. Modus „Nicht stören“): kein Zuhören, kein Ton, kein Leuchtrand. Anders als
      *  enabled=false bleibt der ESPHome-Server (Satellit in HA) an – beim Fortsetzen startet keine Einrichtung. */
@@ -104,6 +109,10 @@ object Voice {
             color2 = VoiceOverlay.parseColor(p.getString("color_2", "#a46bff"))
             VoiceOverlay.color = VoiceOverlay.parseColor(p.getString("color", "#4fa3ff"))
             customUrl = p.getString("custom_url", "") ?: ""
+            timerEnd = p.getBoolean("timer_end", true)
+            timerSound = p.getString("timer_sound", "default") ?: "default"
+            timerRing = p.getString("timer_ring", "short") ?: "short"
+            timerEdge = p.getBoolean("timer_edge", false)
         }
         CustomWakeWord.init(ctx.applicationContext)
         ensureCustom()
@@ -144,6 +153,12 @@ object Voice {
         color2 = VoiceOverlay.parseColor(c.optString("color_2", "#a46bff"))
         prefs()?.edit()?.putString("wake_word_2", wakeWord2)?.putInt("sensitivity_2", sensitivity2)?.putString("tone_2", tone2)
             ?.putInt("tone_volume_2", toneVolume2)?.putString("color_2", c.optString("color_2", "#a46bff"))?.apply()
+        if (c.has("timer_end")) {
+            timerEnd = c.optBoolean("timer_end", true); timerSound = c.optString("timer_sound", "default").ifEmpty { "default" }
+            timerRing = c.optString("timer_ring", "short").ifEmpty { "short" }; timerEdge = c.optBoolean("timer_edge", false)
+            prefs()?.edit()?.putBoolean("timer_end", timerEnd)?.putString("timer_sound", timerSound)?.putString("timer_ring", timerRing)
+                ?.putBoolean("timer_edge", timerEdge)?.apply()
+        }
         prefs()?.edit()?.putBoolean("enabled", enabled)?.putString("wake_word", wakeWordId)?.putInt("sensitivity", sensitivity)
             ?.putBoolean("sound", sound)?.putBoolean("paused", dnd)?.putString("tone", tone)?.putInt("tone_volume", toneVolume)?.apply()
         // ab 3.4.2b2: Mikrofon-Aufbereitung für die ESPHome-Sitzung (HA wendet sie an, wie bei Voice PE)
