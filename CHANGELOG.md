@@ -3,6 +3,14 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6b9
+
+Beta. Works with integration 3.1.2 and later.
+
+### New features
+
+- **Timer Bar Card** (`custom:timer-bar-card`, #91): the remaining time of a timer as a thin bar, natively. One entity (a bare row like the original) or a card with `entities` (title, `compressed`, `filter`, `show_empty`). Options `invert`, `layout` (`hide_name`, `full_row`), `bar_height`, `bar_radius`, `bar_width`, `bar_background`, `bar_foreground`, `bar_direction`, `text_width`, `resolution`, `format`, icons per state, `translations` and tap/hold/double tap. Besides HA timers also any entity with `active_state` and `duration`/`start_time`/`end_time`/`remain_time` (attribute, other entity, state or fixed value, with `units`). Not yet: `mushroom`, `modifications`, `header_entity`, `bar_icon`.
+
 ## 3.4.6b8
 
 Beta. Works with integration 3.1.2 and later.
