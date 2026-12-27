@@ -3,6 +3,23 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6rc2
+
+Release candidate. Works with integration 3.1.2 and later; the timer end notification needs integration 3.2.6b9.
+
+### Improvements
+
+- **Voice timers as live activities:** a timer set by voice (e.g. "pizza timer 5 minutes") no longer puts its own dark pill top right over the dashboard. It now appears like every other live activity – as a bar under the header or as a live badge, depending on *Notifications › Live activities* – with name, countdown and progress, also on the screensaver. Swiping it away collapses it into a badge; the timer keeps running. Paused timers show the time left.
+- **Timer end as notification with buttons:** the big message in the middle of the screen is gone. The integration now sends the end as a live notification to the display the timer was set on, with *+5 min*, *Duration …* (small card with a slider) and *Done*. The same buttons work in any notification from automations, scripts or the blueprint.
+- **Buttons on the screensaver:** a notification with visible buttons (e.g. timer end) stays open for 30 s after tapping its badge on the screensaver (before: 8 s), so *Done* can be pressed without leaving the screensaver.
+
+### New notification options
+
+- `behavior: duration` on an action: tapping it opens a small card with a duration slider; the action event carries `duration` (seconds).
+- `actions_visible: true`: show the buttons right away instead of on hold.
+- `edge_glow: true` or a colour: the screen edge pulses like the voice edge glow while the notification is open.
+- `sound_repeat: n`: play the notification sound n times (every 3 s) while the notification is open.
+
 ## 3.4.6rc1
 
 Release candidate. Works with integration 3.1.2 and later.

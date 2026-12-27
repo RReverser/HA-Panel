@@ -18,6 +18,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 import kotlin.math.abs
 
 /**
@@ -255,7 +256,7 @@ object Notifications {
         val d = data(n)
         val ent = entOf(d)
         if (hasDetail(n, ent) && badgeTap() == "entity") { detailPopup(n, ent); return }
-        if (Screen.saverShown) { peekTag = tag; handler.removeCallbacks(unpeek); handler.postDelayed(unpeek, 8000); refresh() }
+        if (Screen.saverShown) { peekTag = tag; handler.removeCallbacks(unpeek); handler.postDelayed(unpeek, peekMs(d)); refresh() }
         else { if (asBadge(tag)) expanded.add(tag) else collapsed.remove(tag); refresh() }
     }
 
@@ -272,6 +273,8 @@ object Notifications {
         handler.removeCallbacks(unpeek); handler.postDelayed(unpeek, PEEK_OPEN_MS)
     }
     private const val PEEK_OPEN_MS = 15_000L
+    /** ab 3.4.6rc2: Aktivität mit sichtbaren Tasten (z. B. Timer-Ende) bleibt im Schoner 30 s aufgeklappt, sonst 8 s. */
+    internal fun peekMs(d: JSONObject): Long = if (truthy(d.opt("actions_visible"))) 30_000L else 8_000L
 
     fun isLiveTarget(id: String) = id.startsWith(LIVE_TARGET) || id.startsWith(LIVE_CARD)
 
@@ -489,7 +492,12 @@ object Notifications {
         // ab 2.47 (HP-118): verborgene Live-Aktivitäten (niemand da) melden sich nicht
         if (alert && !(live && !liveVisible()) && seen.add(tag + ":" + n.optLong("created")) && !muted(tag)) {
             wakeFor(d)
-            if (wantsSound(d)) playSound()
+            if (wantsSound(d)) {
+                playSound()
+                // ab 3.4.6rc2: data.sound_repeat = Ton mehrmals (alle 3 s), solange die Mitteilung da ist
+                for (i in 1 until d.optInt("sound_repeat", 1).coerceIn(1, 10))
+                    handler.postDelayed({ if (items.any { it.optString("tag") == tag && !muted(tag) }) playSound() }, i * 3000L)
+            }
             if (!live) showBanner(n)
             // ab 2.54 (HP-129): data.popup = Karte sofort zeigen
             if (truthy(d.opt("popup")) && d.has("card")) handler.postDelayed({ if (showCard(n) && !live) hideBanner() }, 300)
@@ -497,6 +505,19 @@ object Notifications {
         if (bannerTag == tag) { if (live) hideBanner() else showBanner(n) }
         refresh()
     }
+
+    /**
+     * ab 3.4.6rc2: Live-Aktivität, die nur in der App entsteht (Sprach-Timer). Kein Banner, kein Wecken, kein Log je
+     * Aktualisierung; bleibt beim Abgleich mit der Integration (sync) erhalten und wird ihr nie gemeldet.
+     */
+    fun putLocal(n: JSONObject) {
+        val tag = n.put("local", true).optString("tag").ifEmpty { return }
+        val known = items.indexOfFirst { it.optString("tag") == tag }
+        if (known >= 0) items[known] = n else items.add(n)
+        refresh()
+    }
+
+    private fun isLocal(tag: String) = items.any { it.optString("tag") == tag && it.optBoolean("local") }
 
     fun clear(tag: String) {
         if (items.removeAll { it.optString("tag") == tag }) refresh()
@@ -507,8 +528,10 @@ object Notifications {
     fun sync(list: JSONArray?, mute: Long? = null) {
         if (mute != null) setMute(mute, report = false, refreshNow = false)
         val before = items.map { it.optString("tag") }.toSet()
+        val locals = items.filter { it.optBoolean("local") }
         items.clear()
         for (i in 0 until (list?.length() ?: 0)) list?.optJSONObject(i)?.let { items.add(it) }
+        items.addAll(locals)
         // nach dem Verbinden: neue (verpasste) Mitteilungen einmal zeigen, bekannte still übernehmen
         items.lastOrNull { it.optString("tag") !in before && !isLive(it) }?.let { n ->
             if (seen.add(n.optString("tag") + ":" + n.optLong("created")) && !muted(n.optString("tag"))) { wakeFor(data(n)); showBanner(n) }
@@ -601,20 +624,48 @@ object Notifications {
 
     /** Weggewischt/geschlossen: entfernen und melden (mobile_app_notification_cleared). */
     fun dismiss(tag: String) {
+        // ab 3.4.6rc2: lokale Live-Aktivität (Sprach-Timer) läuft weiter, wird nur eingeklappt
+        if (isLocal(tag)) { collapse(tag); return }
         clear(tag)
         send(JSONObject().put("op", "dismiss").put("tag", tag))
     }
 
-    fun dismissAll() { for (t in items.map { it.optString("tag") }) dismiss(t) }
+    fun dismissAll() { for (t in items.filter { !it.optBoolean("local") }.map { it.optString("tag") }) dismiss(t) }
 
-    private fun action(n: JSONObject, a: JSONObject) {
+    private fun action(n: JSONObject, a: JSONObject, duration: Int? = null) {
         val key = a.optString("action")
         val tag = n.optString("tag")
         if (key == "URI") { open(a.optString("uri")); if (!isSticky(n)) { hideBanner() }; return }
-        send(JSONObject().put("op", "action").put("tag", tag).put("action", key))
+        // ab 3.4.6rc2: behavior duration – erst Laufzeit wählen (kleine Karte mit Schieberegler), dann wie jede Taste
+        if (duration == null && a.optString("behavior") == "duration") { pickDuration(n, a); return }
+        send(JSONObject().put("op", "action").put("tag", tag).put("action", key).apply { if (duration != null) put("duration", duration) })
         // wie Companion: Taste schließt die Mitteilung, außer sticky/live (die Integration entfernt sie ebenso)
         if (!isSticky(n) && !isLive(n)) clear(tag) else if (bannerTag == tag) hideBanner()
         a.optString("uri").ifEmpty { null }?.let { open(it) }
+    }
+
+    /** Laufzeit-Karte (behavior duration): 1–120 min, Start schickt die Taste mit duration in s. */
+    private fun pickDuration(n: JSONObject, act: JSONObject) {
+        val a = host ?: return
+        val steps = DURATION_STEPS
+        val start = (act.optInt("duration", 300) / 60).coerceIn(steps.first(), steps.last())
+        var idx = steps.indexOfFirst { it >= start }.coerceAtLeast(0)
+        val dlg = HaDialog(a, act.optString("title").trimEnd('…', ' ').ifEmpty { I18n.s(R.string.timer_duration) },
+            n.optString("title").ifEmpty { n.optString("message") }.take(60))
+        dlg.content.setPadding(a.space(6), a.space(4), a.space(6), a.space(4))
+        val value = TextView(a).apply { haFont("l", 32f, "medium", 500); setTextColor(C.TEXT); gravity = Gravity.CENTER }
+        fun show() { value.text = durationLabel(steps[idx] * 60) }
+        show()
+        dlg.content.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val sl = HaSlider(a) { f -> idx = (f * (steps.size - 1)).roundToInt(); show() }.apply {
+            color = accent(data(n)); showHandle = true
+            onDrag = { f -> idx = (f * (steps.size - 1)).roundToInt(); show() }
+            set(idx / (steps.size - 1f))
+        }
+        dlg.content.addView(sl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dpi(48)).apply { topMargin = a.dpi(12) })
+        dlg.footerAction(I18n.s(R.string.ntf_cancel), false) { dlg.dismiss() }
+        dlg.footerAction(I18n.s(R.string.timer_start), true) { dlg.dismiss(); action(n, act, steps[idx] * 60) }
+        dlg.show()
     }
 
     private fun send(msg: JSONObject) {
@@ -770,6 +821,19 @@ object Notifications {
     }
 
     private fun a0dp(v: View, dp: Float) = v.context.dpf(dp)
+
+    private fun a0edge() {
+        val a = host ?: return
+        val n = items.lastOrNull { val g = data(it).opt("edge_glow"); g != null && g != false && g != "false" && g != "" && !muted(it.optString("tag")) && !(isLive(it) && isCollapsed(it.optString("tag"))) }
+        if (n == null) { EdgeAlert.hide(); return }
+        val g = data(n).optString("edge_glow")
+        val c = runCatching { Color.parseColor(g) }.getOrNull() ?: accent(data(n))
+        EdgeAlert.show(a, c)
+    }
+
+    /** Laufzeit „5 min“, „1 h 30 min“. */
+    fun durationLabel(s: Int): String { val h = s / 3600; val m = s % 3600 / 60; return if (h > 0) (if (m > 0) "$h h $m min" else "$h h") else "$m min" }
+    private val DURATION_STEPS = (1..10).toList() + listOf(12, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 105, 120)
 
     /**
      * Dynamic Badge (ab 2.27, HP-079): Symbol und Titel der Live-Aktivität (mit Fortschritt in %), Fläche leicht in der
@@ -1022,7 +1086,9 @@ object Notifications {
         // ab 1.84: Tasten wie iOS erst beim Halten
         var actRow: View? = null
         d.optJSONArray("actions")?.takeIf { it.length() > 0 }?.let { acts ->
-            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; visibility = View.GONE }
+            // ab 3.4.6rc2: data.actions_visible = Tasten gleich zeigen (z. B. Timer-Ende), sonst erst beim Halten
+            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
+                visibility = if (truthy(d.opt("actions_visible"))) View.VISIBLE else View.GONE }
             actRow = row
             for (i in 0 until minOf(3, acts.length())) {
                 val act = acts.optJSONObject(i) ?: continue
@@ -1171,6 +1237,8 @@ object Notifications {
         val now = System.currentTimeMillis()
         items.removeAll { it.has("expires") && it.optLong("expires") <= now }
         mutedTags.retainAll(items.map { it.optString("tag") }.toSet())
+        // ab 3.4.6rc2: data.edge_glow (Farbe oder true) = Bildschirmrand pulsiert, solange die Mitteilung da ist
+        a0edge()
         // ab 3.3.2b2 (Int#47): Karten-Pop-up einer Mitteilung schließt mit ihr (timeout abgelaufen, clear_notification, in HA entfernt)
         cardPopups.keys.filter { t -> items.none { it.optString("tag") == t } }.forEach { t ->
             cardPopups.remove(t)?.close?.invoke(null); AppLog.add("Mitteilung: Karten-Pop-up geschlossen (Mitteilung weg): $t") }

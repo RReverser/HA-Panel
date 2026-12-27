@@ -226,4 +226,6 @@
     <string name="timer_default" formatted="false">"Temporizador"</string>
     <string name="timer_done" formatted="false">"%1$s ha terminado"</string>
     <string name="timer_tap_close" formatted="false">"Toca para cerrar"</string>
+    <string name="timer_voice" formatted="false">"Temporizador por voz"</string>
+    <string name="timer_paused" formatted="false">"En pausa"</string>
 </resources>

@@ -226,4 +226,6 @@
     <string name="timer_default" formatted="false">"Časovač"</string>
     <string name="timer_done" formatted="false">"%1$s skončil"</string>
     <string name="timer_tap_close" formatted="false">"Ťuknutím zavrieš"</string>
+    <string name="timer_voice" formatted="false">"Hlasový časovač"</string>
+    <string name="timer_paused" formatted="false">"Pozastavený"</string>
 </resources>

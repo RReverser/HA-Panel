@@ -226,4 +226,6 @@
     <string name="timer_default" formatted="false">"Timer"</string>
     <string name="timer_done" formatted="false">"%1$s is afgelopen"</string>
     <string name="timer_tap_close" formatted="false">"Tik om te sluiten"</string>
+    <string name="timer_voice" formatted="false">"Spraaktimer"</string>
+    <string name="timer_paused" formatted="false">"Gepauzeerd"</string>
 </resources>
