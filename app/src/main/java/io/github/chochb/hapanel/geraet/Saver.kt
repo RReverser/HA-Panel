@@ -54,6 +54,11 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
     private val targets = mutableListOf<Pair<View, String>>()
     /** ab 2.27 (HP-102): bewegtes Wetter über dem Foto */
     private var fx: WeatherFx? = null
+    /** ab 3.4.6b7: Glas-Wetter über der Dashboard-Seite (Schoner-Inhalt „dashboard“, page_weather) */
+    private var pageFx: WeatherFx? = null
+    private val pageFxTick = object : Runnable {
+        override fun run() { act?.let { updatePageFx(it) }; handler.postDelayed(this, 60_000L) }
+    }
     /** ab 2.30: Bildentitäten als Raster (Entität → Bildfeld) */
     private val gridViews = mutableListOf<Pair<String, ImageView>>()
     private val gridTick = object : Runnable {
@@ -285,7 +290,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         a.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putString("saver", c.toString()).apply()
         photos.clear(); shownUrl = null; kenBurns?.cancel(); kenBurns = null; lastKey = ""; lastChange = 0L
         pxCache.clear(); wxChosen.clear(); amCache.clear()  // ab 2.29b10: neue Einstellungen (z. B. Motiv) sofort wirksam
-        val shown = root != null || prevView != null
+        val shown = root != null || prevView != null || pageFx != null
         if (shown) hide(a, restore = false)
         Screen.configureSaver(c)
         if (shown && Screen.saverShown) show(a)
@@ -299,6 +304,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         if (cfg.optString("content") == "dashboard") {
             val v = cfg.optString("view")
             if (v.isNotEmpty() && prevView == null) { prevView = a.viewIndex; a.navigate("/${a.dashboardId()}/$v") }
+            showPageFx(a)
             return
         }
         if (root != null) return
@@ -576,6 +582,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
 
     fun hide(a: MainActivity, restore: Boolean = true) {
         if (previewRestore != null) { finishPreview("cancelled"); return }
+        hidePageFx()
         removeView()
         val pv = prevView
         prevView = null
@@ -599,6 +606,43 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         gridViews.clear(); entItem = null; paused = false; pauseMark = null; history.clear(); pinUrl = null
         if (had) VoiceTimers.place()
         if (had && !isPreview) Notifications.detachSaver()
+    }
+
+    /**
+     * ab 3.4.6b7: Glas-Wetter (Regen, Schnee, Nebel … an der Scheibe) über der gedimmten Dashboard-Seite.
+     * Nimmt keine Berührung an (Tippen geht an die Seite bzw. an Screen.onTouch), Tönung nur leicht.
+     */
+    private fun showPageFx(a: MainActivity) {
+        if (pageFx != null || !cfg.optBoolean("page_weather") || cfg.optString("weather").isEmpty()) return
+        val host = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val f = WeatherFx(a, true).apply { isClickable = false; isFocusable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; photoMatchesPhase = true }
+        host.addView(f, FrameLayout.LayoutParams(-1, -1))
+        pageFx = f
+        updatePageFx(a)
+        handler.removeCallbacks(pageFxTick); handler.postDelayed(pageFxTick, 60_000L)
+    }
+
+    /** Nach setContentView (Seitenwechsel, Neuaufbau) wieder obenauf legen – setContentView nimmt alle Kinder weg. */
+    fun reattachPageFx(a: MainActivity) {
+        val f = pageFx ?: return
+        val host = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+        if (f.parent === host && host.indexOfChild(f) == host.childCount - 1) return
+        (f.parent as? ViewGroup)?.removeView(f)
+        host.addView(f, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun updatePageFx(a: MainActivity) {
+        val f = pageFx ?: return
+        val cond = testNow() ?: condNow(a)
+        val coarse = PhotoPhase.coarse(phaseNow(a, cond))
+        val night = coarse == "night" || cond == "clear-night"
+        f.night = night; f.phase = if (night) "night" else coarse; f.cond = cond
+    }
+
+    private fun hidePageFx() {
+        handler.removeCallbacks(pageFxTick)
+        pageFx?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        pageFx = null
     }
 
     /** Schoner-Einstellungen agenda_* im Format der Karte. null = keine Kalender/To-do-Listen gewählt. */
@@ -1224,7 +1268,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
     /** ab 2.30b6: Wetter testen (Konfigseite): Zustand für 2 Minuten statt des echten Wetters, leer = Ende */
     private var testCond: String? = null
     private var testUntil = 0L
-    private val testEnd = Runnable { testCond = null; if (root != null) { forceNew = true; showPhoto() } }
+    private val testEnd = Runnable { testCond = null; act?.let { updatePageFx(it) }; if (root != null) { forceNew = true; showPhoto() } }
 
     fun testWeather(cond: String?) {
         handler.removeCallbacks(testEnd)
@@ -1232,6 +1276,7 @@ open class SaverCore internal constructor(private val isPreview: Boolean) {
         testUntil = System.currentTimeMillis() + TEST_MS
         if (testCond != null) handler.postDelayed(testEnd, TEST_MS)
         AppLog.add("Bildschirmschoner: Wetter testen ${testCond ?: "aus"}")
+        act?.let { updatePageFx(it) }
         if (root == null) return
         forceNew = true
         showPhoto()

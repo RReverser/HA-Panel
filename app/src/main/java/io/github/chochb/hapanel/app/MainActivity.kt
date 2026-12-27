@@ -887,6 +887,7 @@ class MainActivity : Activity(), HaClient.Listener {
         Debug.attach(frame)
         val tRender = android.os.SystemClock.uptimeMillis()
         setContentView(frame)
+        Saver.reattachPageFx(this)  // ab 3.4.6b7: Glas-Wetter über dem Dashboard-Schoner bleibt obenauf
         SwipeNotch.adopt(frame)  // ab 2.01 (HP-068): Notch bleibt nach dem Umblättern stehen
         Perf.firstDraw(frame, "show view=$viewIndex", tRender)
         // gelesene Theme-Variablen wachsen mit dem Aufbau: Stand verzögert melden

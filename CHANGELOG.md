@@ -3,6 +3,14 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6b7
+
+Beta. Works with integration 3.1.2 and later (setting „Weather on the glass“ from integration 3.2.6b5).
+
+### New features
+
+- **Screensaver „Dashboard page“: weather on the glass** (off by default): the moving glass weather of the photo screensaver (rain drops running down, snow, fog, hail, lightning, sun, stars) now also lies over the dimmed dashboard page, following the screensaver's weather entity and the time of day. Taps still reach the page, including *First tap switches*. Weaker displays (Android < 9) draw half the particles at 20 frames per second.
+
 ## 3.4.6b6
 
 Beta. Works with integration 3.1.2 and later (setting „First tap switches“ from integration 3.2.6b4).
