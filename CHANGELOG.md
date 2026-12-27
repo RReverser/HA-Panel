@@ -3,6 +3,18 @@
 Per-card details: [changes.json](changes.json). Integration changes:
 [HA-Panel-Integration › CHANGELOG](https://github.com/chochb/HA-Panel-Integration/blob/main/CHANGELOG.md).
 
+## 3.4.6b5
+
+Beta. Works with integration 3.1.2 and later.
+
+### New features
+
+- **HOMEii Music Flow: follow the active player helper** (card 6.5.2): with `active_player_helper_follow: true`, a change of the `input_text` helper set in `active_player_helper_entity` (e.g. from an automation or another dashboard) selects that player in the card, if it is shown and available. Playback and queues stay untouched; empty, unknown, unavailable or excluded values are ignored. The display still does not write the helper itself.
+
+### Bugfixes
+
+- **stack-in-card with `mode`** (#86): a dashboard with a `custom:stack-in-card` that sets `mode` no longer fails the dashboard check in the integration (`'list' object has no attribute 'get'`); the card's capability entry now uses the same value format as all other cards.
+
 ## 3.4.6b4
 
 Beta. Works with integration 3.1.2 and later (source „Ambient“ from integration 3.2.6b2).
